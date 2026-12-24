@@ -1,3 +1,4 @@
+
 name: Collect Threat Intelligence
 
 on:
@@ -29,7 +30,6 @@ jobs:
   collect:
     name: Run Threat Intelligence Collection
     runs-on: ubuntu-latest
-    # Allows collection plus sequential LLM enrichment at the 30 RPM Groq limit
     timeout-minutes: 60
 
     steps:
@@ -55,14 +55,28 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+
+          # Gemini primary provider
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
+          GEMINI_BASE_URL: ${{ vars.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/' }}
+
+          # Auto mode: Gemini first, Groq fallback, Ollama last
           LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'auto' }}
+
+          # Groq fallback provider
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GROQ_MODEL: ${{ vars.GROQ_MODEL || 'openai/gpt-oss-20b' }}
+
+          # Optional Ollama fallback
           OLLAMA_URL: ${{ secrets.OLLAMA_URL }}
           OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
           OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL || 'llama3.1:8b' }}
+
+          # Shared LLM settings
           LLM_MIN_CONFIDENCE: ${{ vars.LLM_MIN_CONFIDENCE || '0.65' }}
           LOG_LEVEL: ${{ inputs.log_level || 'info' }}
+
         run: npm run collect
 
       - name: Upload logs on failure
