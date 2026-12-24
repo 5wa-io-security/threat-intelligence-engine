@@ -546,18 +546,28 @@ export class LLMClient {
 
     const errors: string[] = [];
 
-    for (const provider of providers) {
-      try {
-        const completion = await this.requestWithRetries(
-          provider,
-          messages
-        );
+console.info(
+  `[LLM] Configured provider order: ${providers.join(' -> ') || '(none)'}`
+);
 
-        return this.parseCompletion(
-          completion,
-          parseResponse
-        );
-      } catch (error) {
+for (const provider of providers) {
+  try {
+    const completion = await this.requestWithRetries(
+      provider,
+      messages
+    );
+
+    const result = this.parseCompletion(
+      completion,
+      parseResponse
+    );
+
+    console.info(`[LLM] Provider succeeded: ${provider}`);
+
+    return result;
+      } 
+  
+  catch (error) {
         const message = error instanceof Error
           ? error.message
           : String(error);
