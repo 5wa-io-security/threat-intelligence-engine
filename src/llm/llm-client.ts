@@ -559,6 +559,7 @@ export class LLMClient {
           (
             error.status === 401 ||
             error.status === 403 ||
+            error.status === 404 ||
             (
               error.status === 429 &&
               !error.retryable
