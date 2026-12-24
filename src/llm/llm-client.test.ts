@@ -470,3 +470,41 @@ test('LLMClient disables Gemini after a model-not-found 404 and uses Groq for su
   assert.equal(geminiCalls, 1);
   assert.equal(groqCalls, 2);
 });
+
+
+test('LLMClient disables Gemini after a model-not-found 404 and uses Groq for subsequent requests', async () => {
+  let geminiCalls = 0;
+  let groqCalls = 0;
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+      geminiCalls++;
+      return new Response(JSON.stringify({ error: { message: 'The model gemini-2.5-flash is not found or is no longer available.' } }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.startsWith('https://api.groq.com/')) {
+      groqCalls++;
+      return completionResponse('{\"ok\":true}', 'openai/gpt-oss-20b');
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+  const client = new LLMClient({
+    config: {
+      providerMode: 'auto',
+      geminiApiKey: 'gemini-test-key',
+      geminiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+      geminiModel: 'gemini-2.5-flash',
+      groqApiKey: 'groq-test-key',
+      groqBaseUrl: 'https://api.groq.com/openai/v1',
+      groqModel: 'openai/gpt-oss-20b',
+    },
+    fetchImpl,
+    sleep: async () => { throw new Error('a permanent 404 must not be retried'); },
+    now: () => 0,
+  });
+  const first = await client.completeJson('system', 'first', JSON.parse);
+  const second = await client.completeJson('system', 'second', JSON.parse);
+  assert.equal(first.provider, 'groq');
+  assert.equal(second.provider, 'groq');
+  assert.equal(geminiCalls, 1);
+  assert.equal(groqCalls, 2);
+});
