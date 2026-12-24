@@ -145,7 +145,7 @@ for (const quotaMessage of [
   'Requests per day quota exceeded',
   'Rate limit reached: RPD limit exhausted',
 ]) {
-  test(\`LLMClient disables Groq on request-per-day quota (\${quotaMessage}) and falls back immediately\`, async () => {
+  test(`LLMClient disables Groq on request-per-day quota (${quotaMessage}) and falls back immediately`, async () => {
     let groqCalls = 0;
     const urls: string[] = [];
     const fetchImpl: typeof fetch = async (input) => {
