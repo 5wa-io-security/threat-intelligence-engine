@@ -194,8 +194,15 @@ function isRetryableStatus(status: number): boolean {
 function isQuotaError(status: number, message: string): boolean {
   if (status !== 429) return false;
 
-  return /tokens\s+per\s+day|\btpd\b|daily\s+(?:token|request|quota|limit)|quota\s+(?:exceeded|reached)|resource_exhausted|insufficient_quota/i.test(
-    message
+  return (
+    /requests?\s+per\s+day/i.test(message) ||
+    /\bRPD\b/i.test(message) ||
+    /tokens?\s+per\s+day/i.test(message) ||
+    /\bTPD\b/i.test(message) ||
+    /daily\s+(?:token|request|quota|limit)/i.test(message) ||
+    /quota\s+(?:exceeded|reached)/i.test(message) ||
+    /resource_exhausted/i.test(message) ||
+    /insufficient_quota/i.test(message)
   );
 }
 
