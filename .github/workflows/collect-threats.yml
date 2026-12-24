@@ -6,11 +6,20 @@ on:
   schedule:
     - cron: '0 0 * * *'
 
-  # Allow manual trigger with optional log level
+  # Manual trigger
   workflow_dispatch:
     inputs:
+      collection_mode:
+        description: 'Collection mode'
+        required: true
+        default: 'DAILY'
+        type: choice
+        options:
+          - DAILY
+          - BACKFILL
+
       log_level:
-        description: 'Log level (debug, info, warn, error)'
+        description: 'Log level'
         required: false
         default: 'info'
         type: choice
@@ -56,25 +65,29 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
 
-          # Gemini primary provider
+          # Collection mode:
+          # Scheduled runs always use DAILY.
+          # Manual runs use the selected mode.
+          COLLECTION_MODE: ${{ github.event_name == 'schedule' && 'DAILY' || inputs.collection_mode || 'DAILY' }}
+
+          # LLM provider configuration
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'auto' }}
+          LLM_MIN_CONFIDENCE: ${{ vars.LLM_MIN_CONFIDENCE || '0.65' }}
+
+          # Gemini
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
           GEMINI_BASE_URL: ${{ vars.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/' }}
 
-          # Auto mode: Gemini first, Groq fallback, Ollama last
-          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'auto' }}
-
-          # Groq fallback provider
+          # Groq fallback
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GROQ_MODEL: ${{ vars.GROQ_MODEL || 'openai/gpt-oss-20b' }}
 
-          # Optional Ollama fallback
+          # Ollama
           OLLAMA_URL: ${{ secrets.OLLAMA_URL }}
           OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
           OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL || 'llama3.1:8b' }}
 
-          # Shared LLM settings
-          LLM_MIN_CONFIDENCE: ${{ vars.LLM_MIN_CONFIDENCE || '0.65' }}
           LOG_LEVEL: ${{ inputs.log_level || 'info' }}
 
         run: npm run collect

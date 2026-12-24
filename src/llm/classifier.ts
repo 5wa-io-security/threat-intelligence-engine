@@ -42,7 +42,7 @@ export interface IncidentLLMEnrichment {
 }
 
 export interface EnrichmentCompletionMetadata {
-  provider: 'groq' | 'ollama';
+  provider: LLMCompletion['provider'];
   model: string;
   latencyMs?: number;
   promptTokens?: number;
@@ -99,10 +99,13 @@ export function parseIncidentLLMEnrichment(content: string): IncidentLLMEnrichme
   try {
     parsed = parseJsonObject(content);
   } catch (error) {
-    throw new Error(
-      `Could not parse LLM enrichment JSON: ${error instanceof Error ? error.message : String(error)}`
-    );
-  }
+  throw new Error(
+    `Could not parse LLM enrichment JSON: ${
+      error instanceof Error ? error.message : String(error)
+    }`,
+    { cause: error }
+  );
+}
 
   if (!isRecord(parsed)) {
     throw new Error('LLM enrichment must be a JSON object');
