@@ -6,7 +6,7 @@ export type LLMProvider = 'gemini' | 'groq' | 'ollama';
 // Gemini
 export const DEFAULT_GEMINI_BASE_URL =
   'https://generativelanguage.googleapis.com/v1beta/openai/';
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 // Groq
 export const DEFAULT_GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
