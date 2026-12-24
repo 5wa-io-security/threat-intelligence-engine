@@ -41,14 +41,6 @@ interface ChatCompletionResponse {
   eval_duration?: unknown;
 }
 
-interface ErrorResponse {
-  error?: {
-    message?: unknown;
-    code?: unknown;
-    status?: unknown;
-  };
-}
-
 export interface LLMCompletion<T = string> {
   content: T;
   model: string;
@@ -199,7 +191,6 @@ function isRetryableStatus(status: number): boolean {
     status >= 500;
 }
 
-
 function isQuotaError(status: number, message: string): boolean {
   if (status !== 429) return false;
 
@@ -214,7 +205,6 @@ function isQuotaError(status: number, message: string): boolean {
     /insufficient_quota/i.test(message)
   );
 }
-
 
 function getErrorMessage(payload: unknown, fallback: string): string {
   if (!isRecord(payload)) return fallback;
@@ -546,28 +536,18 @@ export class LLMClient {
 
     const errors: string[] = [];
 
-console.info(
-  `[LLM] Configured provider order: ${providers.join(' -> ') || '(none)'}`
-);
+    for (const provider of providers) {
+      try {
+        const completion = await this.requestWithRetries(
+          provider,
+          messages
+        );
 
-for (const provider of providers) {
-  try {
-    const completion = await this.requestWithRetries(
-      provider,
-      messages
-    );
-
-    const result = this.parseCompletion(
-      completion,
-      parseResponse
-    );
-
-    console.info(`[LLM] Provider succeeded: ${provider}`);
-
-    return result;
-      } 
-  
-  catch (error) {
+        return this.parseCompletion(
+          completion,
+          parseResponse
+        );
+      } catch (error) {
         const message = error instanceof Error
           ? error.message
           : String(error);

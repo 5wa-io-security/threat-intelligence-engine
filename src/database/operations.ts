@@ -189,26 +189,46 @@ export async function urlExists(sourceUrl: string): Promise<boolean> {
  * Filter out incidents whose source_url already exists in the database.
  * Performs batch checking for efficiency.
  */
-export async function filterNewIncidents(incidents: ThreatIncident[]): Promise<ThreatIncident[]> {
+export async function filterNewIncidents(
+  incidents: ThreatIncident[]
+): Promise<ThreatIncident[]> {
   if (incidents.length === 0) return [];
 
   const supabase = getSupabaseClient();
-  const urls = incidents.map((i) => i.source_url);
 
-  const { data, error } = await supabase
-    .from('threat_incidents')
-    .select('source_url')
-    .in('source_url', urls);
+  // Use small chunks to avoid oversized queries and response limits.
+  const chunkSize = 200;
+  const existingUrls = new Set<string>();
 
-  if (error) {
-    logger.error('Error batch-checking URLs', { error: error.message });
-    return incidents;
+  for (let i = 0; i < incidents.length; i += chunkSize) {
+    const chunk = incidents.slice(i, i + chunkSize);
+    const urls = chunk.map((incident) => incident.source_url);
+
+    const { data, error } = await supabase
+      .from('threat_incidents')
+      .select('source_url')
+      .in('source_url', urls);
+
+    if (error) {
+      logger.error('Error batch-checking URLs; stopping pipeline', {
+        error: error.message,
+        batchStart: i,
+        batchSize: chunk.length,
+      });
+
+      throw new Error(
+        `Supabase URL deduplication failed: ${error.message}`
+      );
+    }
+
+    for (const row of data ?? []) {
+      existingUrls.add(row.source_url);
+    }
   }
 
-  const existingUrls = new Set(
-    (data ?? []).map((row: { source_url: string }) => row.source_url)
+  const newIncidents = incidents.filter(
+    (incident) => !existingUrls.has(incident.source_url)
   );
-  const newIncidents = incidents.filter((i) => !existingUrls.has(i.source_url));
 
   logger.info('URL deduplication complete', {
     total: incidents.length,
@@ -218,7 +238,6 @@ export async function filterNewIncidents(incidents: ThreatIncident[]): Promise<T
 
   return newIncidents;
 }
-
 // ─── Semantic Dedup Against DB ───────────────────────────────────────────────
 
 /**
@@ -247,11 +266,14 @@ export async function filterSemanticDuplicates(
     .limit(500);
 
   if (error) {
-    logger.warn('Could not fetch recent incidents for semantic dedup', {
-      error: error.message,
-    });
-    return incidents; // Proceed without semantic dedup on error
-  }
+  logger.error('Could not fetch recent incidents; stopping pipeline', {
+    error: error.message,
+  });
+
+  throw new Error(
+    `Supabase semantic deduplication failed: ${error.message}`
+  );
+}
 
   const recentDbIncidents = (data ?? []) as ThreatIncident[];
 
@@ -324,7 +346,10 @@ export async function insertIncident(incident: ThreatIncident): Promise<boolean>
  * 3. Semantic dedup against recent DB records
  * 4. Batch insert remaining new incidents
  */
-export async function batchInsertIncidents(incidents: ThreatIncident[]): Promise<{
+export async function batchInsertIncidents(
+  incidents: ThreatIncident[],
+  options: { skipDedup?: boolean } = {}
+): Promise<{
   inserted: number;
   skipped: number;
   errors: number;
@@ -336,6 +361,11 @@ export async function batchInsertIncidents(incidents: ThreatIncident[]): Promise
     return stats;
   }
 
+  let afterSemanticDedup: ThreatIncident[];
+
+if (options.skipDedup) {
+  afterSemanticDedup = incidents;
+} else {
   // Step 1: In-memory cross-source dedup
   const afterInMemoryDedup = deduplicateInMemory(incidents);
   stats.skipped += incidents.length - afterInMemoryDedup.length;
@@ -345,9 +375,9 @@ export async function batchInsertIncidents(incidents: ThreatIncident[]): Promise
   stats.skipped += afterInMemoryDedup.length - afterUrlDedup.length;
 
   // Step 3: Semantic dedup against recent DB records
-  const afterSemanticDedup = await filterSemanticDuplicates(afterUrlDedup);
+  afterSemanticDedup = await filterSemanticDuplicates(afterUrlDedup);
   stats.skipped += afterUrlDedup.length - afterSemanticDedup.length;
-
+}
   if (afterSemanticDedup.length === 0) {
     logger.info('All incidents are duplicates — nothing new to insert', { skipped: stats.skipped });
     return stats;
