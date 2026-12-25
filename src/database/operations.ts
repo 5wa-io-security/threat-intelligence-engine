@@ -283,8 +283,6 @@ export async function filterNewIncidents(
 ): Promise<ThreatIncident[]> {
   if (incidents.length === 0) return [];
 
-  const supabase = getSupabaseClient();
-
   // Keep 200 as the normal batch size. Only split a batch after its retry
   // budget is exhausted on a Cloudflare 520-524 gateway response.
   const chunkSize = 200;
