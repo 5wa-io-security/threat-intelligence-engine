@@ -217,6 +217,25 @@ You can also trigger a collection run manually:
 - **Timeout:** 15 minutes
 - **Node.js:** v20 LTS
 
+
+### Supabase Database Backup
+
+The `Backup Supabase Database` workflow creates a daily PostgreSQL custom-format dump and uploads it as a private GitHub Actions artifact. It runs at 01:30 UTC (09:30 Taiwan time) and retains each artifact for 30 days. It can also be started manually from the Actions tab.
+
+#### Required repository secret
+
+Add `SUPABASE_DB_URL` under **Settings → Secrets and variables → Actions**.
+
+Use the PostgreSQL connection string from the Supabase dashboard's **Connect** dialog. Prefer the **Session pooler** connection string (port 5432) if the project's direct database endpoint is not reachable from GitHub-hosted runners. Use the database password in the URI and URL-encode special characters in the password. Do not use the Supabase anon or service-role API key.
+
+The workflow uses a PostgreSQL client container, requires SSL, creates a custom-format dump, validates it with `pg_restore --list`, and uploads the dump plus a manifest. A successful upload confirms the archive was created and structurally readable; it does not replace a periodic restore test.
+
+#### Restore
+
+Download the artifact from the successful workflow run, then restore it to a separate PostgreSQL/Supabase project after reviewing the target database. Do not restore over production as a routine test. For Supabase-managed services, extensions, roles, Storage object files, and project-level settings may require separate handling; the database dump does not back up Storage object contents.
+
+GitHub Actions artifacts are temporary backup storage, not a permanent off-site archive. Periodically download a copy to a separately controlled storage location and test restoration.
+
 ---
 
 ## Configuration
