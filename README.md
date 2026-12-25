@@ -24,13 +24,13 @@ This data powers the 5WA platform's threat map, risk assessments, and security a
 ### Pipeline Flow
 
 ```
-Sources → Collectors → Keyword Filter → Parsers → LLM Enrichment → Deduplication → Supabase
+RSS / Google News / Lopp List → Collectors → Keyword Filter → Parsers → Deduplication → LLM Enrichment → Supabase
 ```
 
-1. **Collect** — Fetch raw data from RSS feeds, Reddit search, and GitHub
+1. **Collect** — Fetch raw data from RSS feeds, Google News RSS search, and the Lopp GitHub list
 2. **Filter** — Only retain articles matching physical attack keywords
 3. **Parse** — Extract structured fields (geo, amount, attack type, victim type)
-4. **Enrich** — Optionally validate and improve classification, severity, summary, and confidence with Groq or Ollama
+4. **Enrich** — Optionally validate and improve classification, severity, summary, and confidence with configured LLM providers
 5. **Deduplicate** — Check source_url and recent event similarity against existing records
 6. **Store** — Insert new incidents into the `threat_incidents` table
 
@@ -150,7 +150,7 @@ threat-intelligence-engine/
 |--------|------|-------------|
 | `id` | UUID | Primary key (auto-generated) |
 | `title` | TEXT | Headline or summary of the incident |
-| `source_url` | TEXT | Original article/post URL (unique constraint) |
+| `source_url` | TEXT | Original article URL (unique constraint) |
 | `source_name` | TEXT | Source identifier (CryptoSlate, Reddit, etc.) |
 | `published_at` | TIMESTAMPTZ | When the incident was reported |
 | `country` | TEXT | Country where the attack occurred |
@@ -226,7 +226,7 @@ You can also trigger a collection run manually:
 
 Physical attack keywords are defined in `src/utils/constants.ts`. The system uses these to:
 
-1. **Filter** RSS/Reddit results (only store relevant articles)
+1. **Filter** RSS and Google News results (only store relevant articles)
 2. **Classify** attack types based on keyword frequency
 3. **Identify** victim types from contextual clues
 
