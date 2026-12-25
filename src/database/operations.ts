@@ -283,9 +283,8 @@ export async function filterNewIncidents(
 ): Promise<ThreatIncident[]> {
   if (incidents.length === 0) return [];
 
-  // Keep 200 as the normal batch size. Only split a batch after its retry
-  // budget is exhausted on a Cloudflare 520-524 gateway response.
-  const chunkSize = 200;
+  // Use small batches to reduce Supabase URL dedup request failures.
+  const chunkSize = 25;
   const existingUrls = new Set<string>();
   const totalBatches = Math.ceil(incidents.length / chunkSize);
 
@@ -310,6 +309,10 @@ export async function filterNewIncidents(
 
     for (const url of matches) {
       existingUrls.add(url);
+    }
+
+    if (i + chunkSize < incidents.length) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
 
