@@ -49,8 +49,8 @@ const defaultSleep = (ms: number): Promise<void> =>
  * Re-executes a read operation after transient failures using bounded
  * exponential backoff. The operation callback must create a fresh query each time.
  */
-export async function withSupabaseRetry<T extends { error: unknown }>(
-  operation: () => Promise<T>,
+export async function withSupabaseRetry<T extends { error: { message: string } | null }>(
+  operation: () => PromiseLike<T>,
   options: SupabaseRetryOptions = {},
 ): Promise<T> {
   const maxAttempts = Math.max(1, options.maxAttempts ?? 3);
