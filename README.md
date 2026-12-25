@@ -16,9 +16,8 @@ This data powers the 5WA platform's threat map, risk assessments, and security a
 
 | Source | Type | Description |
 |--------|------|-------------|
-| CryptoSlate | RSS Feed | Security and crime-related articles |
-| CoinTelegraph | RSS Feed | Crypto news with physical attack coverage |
-| Reddit | Public API | r/CryptoCurrency, r/Bitcoin — keyword search |
+| RSS Feeds | RSS | CryptoSlate, CoinTelegraph, CoinDesk, The Block, Decrypt, BleepingComputer, Bitcoin Magazine, and CryptoNews |
+| Google News | RSS Search | Keyword-based aggregation of relevant news coverage |
 | Lopp List | GitHub | Jameson Lopp's curated list of known physical Bitcoin attacks |
 
 ### Pipeline Flow
@@ -116,8 +115,8 @@ threat-intelligence-engine/
 ├── src/
 │   ├── index.ts              # Main entry — orchestrates the pipeline
 │   ├── collectors/
-│   │   ├── rss-collector.ts  # CryptoSlate + CoinTelegraph RSS feeds
-│   │   ├── reddit-collector.ts # Reddit public search API
+│   │   ├── rss-collector.ts  # Configured RSS feeds
+│   │   ├── google-news-collector.ts # Google News RSS search
 │   │   └── lopp-list-collector.ts # Jameson Lopp's GitHub list parser
 │   ├── parsers/
 │   │   ├── incident-parser.ts # Structured data extraction (attack type, amount, etc.)
@@ -234,7 +233,6 @@ Physical attack keywords are defined in `src/utils/constants.ts`. The system use
 
 | Source | Delay | Notes |
 |--------|-------|-------|
-| Reddit | 2s between requests | Respects public API limits |
 | RSS | 1s between feeds | Prevents aggressive crawling |
 | Supabase | 50 records/batch | Avoids payload size limits |
 
