@@ -18,7 +18,7 @@
 import { getSupabaseClient } from './supabase-client.js';
 import { createLogger } from '../utils/logger.js';
 import { RATE_LIMITS } from '../utils/constants.js';
-import { withSupabaseRetry } from './retry.js';
+import { shouldSplitSupabaseBatch, withSupabaseRetry } from './retry.js';
 import type { AttackType, VictimType } from '../utils/constants.js';
 
 const logger = createLogger('db-operations');
@@ -187,6 +187,94 @@ export async function urlExists(sourceUrl: string): Promise<boolean> {
 }
 
 /**
+ * Query existing URLs with bounded adaptive splitting for Cloudflare 520-524.
+ * The normal path remains one 200-URL request. Splitting is only a fallback
+ * after the normal retry budget is exhausted, and only for gateway failures.
+ */
+async function queryExistingUrls(
+  urls: string[],
+  context: { batchIndex: number; totalBatches: number; batchStart: number; depth?: number },
+): Promise<string[]> {
+  const supabase = getSupabaseClient();
+  const depth = context.depth ?? 0;
+  const batchStartedAt = Date.now();
+
+  const { data, error, status } = await withSupabaseRetry(
+    () => supabase
+      .from('threat_incidents')
+      .select('source_url')
+      .in('source_url', urls),
+    {
+      onRetry: (attempt, delayMs, reason) => {
+        logger.warn('Transient Supabase URL deduplication failure; retrying', {
+          attempt,
+          nextAttempt: attempt + 1,
+          maxAttempts: 3,
+          delayMs,
+          ...context,
+          batchSize: urls.length,
+          elapsedMs: Date.now() - batchStartedAt,
+          error: reason,
+        });
+      },
+    },
+  );
+
+  if (error && shouldSplitSupabaseBatch(error, status) && urls.length > 25) {
+    const midpoint = Math.ceil(urls.length / 2);
+    const left = urls.slice(0, midpoint);
+    const right = urls.slice(midpoint);
+
+    logger.warn('Supabase URL deduplication gateway failure; splitting batch', {
+      ...context,
+      depth,
+      status,
+      originalBatchSize: urls.length,
+      splitSizes: [left.length, right.length],
+      elapsedMs: Date.now() - batchStartedAt,
+    });
+
+    const childContext = { ...context, depth: depth + 1 };
+    const [leftMatches, rightMatches] = await Promise.all([
+      queryExistingUrls(left, childContext),
+      queryExistingUrls(right, {
+        ...childContext,
+        batchStart: context.batchStart + midpoint,
+      }),
+    ]);
+    return [...leftMatches, ...rightMatches];
+  }
+
+  if (error) {
+    logger.error('Error batch-checking URLs; stopping pipeline', {
+      error: error.message,
+      code: error.code,
+      details: error.details,
+      hint: error.hint,
+      httpStatus: status,
+      ...context,
+      batchSize: urls.length,
+      elapsedMs: Date.now() - batchStartedAt,
+    });
+
+    throw new Error(
+      `Supabase URL deduplication failed (HTTP ${status ?? 'unknown'}): ${error.message}`
+    );
+  }
+
+  logger.info('Supabase URL deduplication batch completed', {
+    ...context,
+    depth,
+    batchSize: urls.length,
+    matchedUrls: data?.length ?? 0,
+    elapsedMs: Date.now() - batchStartedAt,
+    httpStatus: status,
+  });
+
+  return (data ?? []).map((row) => row.source_url);
+}
+
+/**
  * Filter out incidents whose source_url already exists in the database.
  * Performs batch checking for efficiency.
  */
@@ -197,8 +285,8 @@ export async function filterNewIncidents(
 
   const supabase = getSupabaseClient();
 
-  // Keep the existing batch size; diagnostics will help identify intermittent
-  // gateway failures without changing query semantics or write behavior.
+  // Keep 200 as the normal batch size. Only split a batch after its retry
+  // budget is exhausted on a Cloudflare 520-524 gateway response.
   const chunkSize = 200;
   const existingUrls = new Set<string>();
   const totalBatches = Math.ceil(incidents.length / chunkSize);
@@ -207,7 +295,6 @@ export async function filterNewIncidents(
     const chunk = incidents.slice(i, i + chunkSize);
     const urls = chunk.map((incident) => incident.source_url);
     const batchIndex = Math.floor(i / chunkSize) + 1;
-    const batchStartedAt = Date.now();
 
     logger.info('Starting Supabase URL deduplication batch', {
       batchIndex,
@@ -217,60 +304,14 @@ export async function filterNewIncidents(
       uniqueUrls: new Set(urls).size,
     });
 
-    const { data, error, status } = await withSupabaseRetry(
-      () => supabase
-        .from('threat_incidents')
-        .select('source_url')
-        .in('source_url', urls),
-      {
-        onRetry: (attempt, delayMs, reason) => {
-          logger.warn('Transient Supabase URL deduplication failure; retrying', {
-            attempt,
-            nextAttempt: attempt + 1,
-            maxAttempts: 3,
-            delayMs,
-            batchIndex,
-            totalBatches,
-            batchStart: i,
-            batchSize: chunk.length,
-            elapsedMs: Date.now() - batchStartedAt,
-            error: reason,
-          });
-        },
-      },
-    );
-
-    if (error) {
-      logger.error('Error batch-checking URLs; stopping pipeline', {
-        error: error.message,
-        code: error.code,
-        details: error.details,
-        hint: error.hint,
-        httpStatus: status,
-        batchIndex,
-        totalBatches,
-        batchStart: i,
-        batchSize: chunk.length,
-        elapsedMs: Date.now() - batchStartedAt,
-      });
-
-      throw new Error(
-        `Supabase URL deduplication failed (HTTP ${status ?? 'unknown'}): ${error.message}`
-      );
-    }
-
-    logger.info('Supabase URL deduplication batch completed', {
+    const matches = await queryExistingUrls(urls, {
       batchIndex,
       totalBatches,
       batchStart: i,
-      batchSize: chunk.length,
-      matchedUrls: data?.length ?? 0,
-      elapsedMs: Date.now() - batchStartedAt,
-      httpStatus: status,
     });
 
-    for (const row of data ?? []) {
-      existingUrls.add(row.source_url);
+    for (const url of matches) {
+      existingUrls.add(url);
     }
   }
 
