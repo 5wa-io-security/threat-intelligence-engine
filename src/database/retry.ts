@@ -42,6 +42,22 @@ export function isTransientSupabaseError(error: unknown): boolean {
     || /cloudflare|temporarily unavailable|gateway timeout|service unavailable|fetch failed|network error|econnreset|etimedout|eai_again|socket hang up/.test(text);
 }
 
+/**
+ * Whether a failed read-only URL dedup batch should be split into smaller
+ * requests. Do not split rate limits, client errors, or generic network
+ * failures: splitting those can increase load without addressing the cause.
+ */
+export function shouldSplitSupabaseBatch(error: unknown, status?: number): boolean {
+  const gatewayStatuses = [520, 521, 522, 523, 524];
+  if (status !== undefined && gatewayStatuses.includes(status)) return true;
+
+  const details = errorDetails(error);
+  if (details.status !== undefined && gatewayStatuses.includes(details.status)) return true;
+
+  const text = `${details.message} ${details.code ?? ''}`;
+  return /(?:http(?:\s+status)?\s*)?(?:520|521|522|523|524)\b/i.test(text);
+}
+
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
