@@ -7,8 +7,6 @@ import { createLogger } from '../utils/logger.js';
 
 const logger = createLogger('supabase-client');
 
-let client: SupabaseClient | null = null;
-
 /**
  * Wrap fetch to capture gateway diagnostics without logging query strings,
  * credentials, request bodies, or incident data.
