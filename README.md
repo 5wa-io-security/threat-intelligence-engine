@@ -16,21 +16,20 @@ This data powers the 5WA platform's threat map, risk assessments, and security a
 
 | Source | Type | Description |
 |--------|------|-------------|
-| CryptoSlate | RSS Feed | Security and crime-related articles |
-| CoinTelegraph | RSS Feed | Crypto news with physical attack coverage |
-| Reddit | Public API | r/CryptoCurrency, r/Bitcoin — keyword search |
+| RSS Feeds | RSS | CryptoSlate, CoinTelegraph, CoinDesk, The Block, Decrypt, BleepingComputer, Bitcoin Magazine, and CryptoNews |
+| Google News | RSS Search | Keyword-based aggregation of relevant news coverage |
 | Lopp List | GitHub | Jameson Lopp's curated list of known physical Bitcoin attacks |
 
 ### Pipeline Flow
 
 ```
-Sources → Collectors → Keyword Filter → Parsers → LLM Enrichment → Deduplication → Supabase
+RSS / Google News / Lopp List → Collectors → Keyword Filter → Parsers → Deduplication → LLM Enrichment → Supabase
 ```
 
-1. **Collect** — Fetch raw data from RSS feeds, Reddit search, and GitHub
+1. **Collect** — Fetch raw data from RSS feeds, Google News RSS search, and the Lopp GitHub list
 2. **Filter** — Only retain articles matching physical attack keywords
 3. **Parse** — Extract structured fields (geo, amount, attack type, victim type)
-4. **Enrich** — Optionally validate and improve classification, severity, summary, and confidence with Groq or Ollama
+4. **Enrich** — Optionally validate and improve classification, severity, summary, and confidence with configured LLM providers
 5. **Deduplicate** — Check source_url and recent event similarity against existing records
 6. **Store** — Insert new incidents into the `threat_incidents` table
 
@@ -116,8 +115,8 @@ threat-intelligence-engine/
 ├── src/
 │   ├── index.ts              # Main entry — orchestrates the pipeline
 │   ├── collectors/
-│   │   ├── rss-collector.ts  # CryptoSlate + CoinTelegraph RSS feeds
-│   │   ├── reddit-collector.ts # Reddit public search API
+│   │   ├── rss-collector.ts  # Configured RSS feeds
+│   │   ├── google-news-collector.ts # Google News RSS search
 │   │   └── lopp-list-collector.ts # Jameson Lopp's GitHub list parser
 │   ├── parsers/
 │   │   ├── incident-parser.ts # Structured data extraction (attack type, amount, etc.)
@@ -150,8 +149,8 @@ threat-intelligence-engine/
 |--------|------|-------------|
 | `id` | UUID | Primary key (auto-generated) |
 | `title` | TEXT | Headline or summary of the incident |
-| `source_url` | TEXT | Original article/post URL (unique constraint) |
-| `source_name` | TEXT | Source identifier (CryptoSlate, Reddit, etc.) |
+| `source_url` | TEXT | Original article URL (unique constraint) |
+| `source_name` | TEXT | Name of the publisher or aggregator that supplied the incident |
 | `published_at` | TIMESTAMPTZ | When the incident was reported |
 | `country` | TEXT | Country where the attack occurred |
 | `city` | TEXT | City (nullable, if known) |
@@ -226,7 +225,7 @@ You can also trigger a collection run manually:
 
 Physical attack keywords are defined in `src/utils/constants.ts`. The system uses these to:
 
-1. **Filter** RSS/Reddit results (only store relevant articles)
+1. **Filter** RSS and Google News results (only store relevant articles)
 2. **Classify** attack types based on keyword frequency
 3. **Identify** victim types from contextual clues
 
@@ -234,7 +233,6 @@ Physical attack keywords are defined in `src/utils/constants.ts`. The system use
 
 | Source | Delay | Notes |
 |--------|-------|-------|
-| Reddit | 2s between requests | Respects public API limits |
 | RSS | 1s between feeds | Prevents aggressive crawling |
 | Supabase | 50 records/batch | Avoids payload size limits |
 

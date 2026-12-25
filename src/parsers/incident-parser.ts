@@ -16,14 +16,13 @@ import {
 import { parseGeoLocation, type GeoLocation } from './geo-parser.js';
 import type { ThreatIncident } from '../database/operations.js';
 import type { RawArticle } from '../collectors/rss-collector.js';
-import type { RedditPost } from '../collectors/reddit-collector.js';
 import type { LoppListEntry } from '../collectors/lopp-list-collector.js';
 
 const logger = createLogger('incident-parser');
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
-type RawInput = RawArticle | RedditPost | LoppListEntry;
+type RawInput = RawArticle | LoppListEntry;
 
 // ─── Attack Type Classification ──────────────────────────────────────────────
 

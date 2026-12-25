@@ -12,7 +12,6 @@ import 'dotenv/config';
 import { createLogger } from './utils/logger.js';
 import { collectFromRSS } from './collectors/rss-collector.js';
 import { collectFromGoogleNews } from './collectors/google-news-collector.js';
-import { collectFromReddit } from './collectors/reddit-collector.js';
 import { collectFromLoppList } from './collectors/lopp-list-collector.js';
 import { parseIncidents } from './parsers/incident-parser.js';
 import { testConnection } from './database/supabase-client.js';
@@ -39,7 +38,6 @@ type CollectionMode = 'BACKFILL' | 'DAILY';
 interface CollectionStats {
   rssArticles: number;
   googleNewsArticles: number;
-  redditPosts: number;
   loppEntries: number;
   totalRaw: number;
   totalParsed: number;
@@ -70,7 +68,6 @@ async function runPipeline(): Promise<CollectionStats> {
   const stats: CollectionStats = {
     rssArticles: 0,
     googleNewsArticles: 0,
-    redditPosts: 0,
     loppEntries: 0,
     totalRaw: 0,
     totalParsed: 0,
@@ -111,7 +108,6 @@ async function runPipeline(): Promise<CollectionStats> {
   const [
     rssArticles,
     googleNewsArticles,
-    redditPosts,
     loppEntries,
   ] = await Promise.all([
     collectFromRSS().catch((err: Error) => {
@@ -124,10 +120,6 @@ async function runPipeline(): Promise<CollectionStats> {
       return [];
     }),
 
-    collectFromReddit().catch((err: Error) => {
-      logger.error('Reddit collection failed', { error: err.message });
-      return [];
-    }),
 
     collectFromLoppList().catch((err: Error) => {
       logger.error('Lopp list collection failed', { error: err.message });
@@ -137,19 +129,16 @@ async function runPipeline(): Promise<CollectionStats> {
 
   stats.rssArticles = rssArticles.length;
   stats.googleNewsArticles = googleNewsArticles.length;
-  stats.redditPosts = redditPosts.length;
   stats.loppEntries = loppEntries.length;
 
   stats.totalRaw =
     rssArticles.length +
     googleNewsArticles.length +
-    redditPosts.length +
     loppEntries.length;
 
   logger.info('Collection complete', {
     rss: stats.rssArticles,
     googleNews: stats.googleNewsArticles,
-    reddit: stats.redditPosts,
     lopp: stats.loppEntries,
     total: stats.totalRaw,
   });
@@ -166,7 +155,6 @@ async function runPipeline(): Promise<CollectionStats> {
   const allRawInputs = [
     ...rssArticles,
     ...googleNewsArticles,
-    ...redditPosts,
     ...loppEntries,
   ];
 
@@ -323,7 +311,6 @@ async function main(): Promise<void> {
       sources: {
         rss: stats.rssArticles,
         googleNews: stats.googleNewsArticles,
-        reddit: stats.redditPosts,
         lopp: stats.loppEntries,
       },
       results: {
