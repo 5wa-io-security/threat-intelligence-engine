@@ -1,0 +1,110 @@
+name: Test Supabase Read-only URL Dedup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  readonly-dedup-test:
+    name: Read-only Supabase URL dedup test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run read-only Supabase URL dedup test
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { createClient } from '@supabase/supabase-js';
+
+          const supabaseUrl = process.env.SUPABASE_URL;
+          const supabaseKey = process.env.SUPABASE_KEY;
+
+          if (!supabaseUrl || !supabaseKey) {
+            throw new Error('Missing SUPABASE_URL or SUPABASE_KEY GitHub secret.');
+          }
+
+          const requestLog = [];
+          const instrumentedFetch = async (input, init) => {
+            const started = Date.now();
+            const response = await fetch(input, init);
+            const url = new URL(typeof input === 'string' ? input : input.url);
+            requestLog.push({
+              path: url.pathname,
+              status: response.status,
+              durationMs: Date.now() - started,
+              cfRay: response.headers.get('cf-ray'),
+              requestId: response.headers.get('x-request-id'),
+            });
+            console.log('[HTTP]', JSON.stringify(requestLog.at(-1)));
+            return response;
+          };
+
+          const supabase = createClient(supabaseUrl, supabaseKey, {
+            auth: { persistSession: false, autoRefreshToken: false },
+            global: { fetch: instrumentedFetch },
+          });
+
+          console.log('Step 1: Read up to 200 source_url values (GET only).');
+          const sourceResult = await supabase
+            .from('threat_incidents')
+            .select('source_url')
+            .not('source_url', 'is', null)
+            .limit(200);
+
+          if (sourceResult.error) {
+            console.error('SOURCE_URL_FETCH_FAILED', JSON.stringify({
+              message: sourceResult.error.message,
+              code: sourceResult.error.code,
+              status: sourceResult.status,
+            }));
+            process.exit(1);
+          }
+
+          const urls = [...new Set((sourceResult.data ?? [])
+            .map(row => row.source_url)
+            .filter(Boolean))];
+
+          console.log('Unique source URLs fetched:', urls.length);
+          if (urls.length === 0) {
+            throw new Error('No source_url values returned; cannot run the IN query.');
+          }
+
+          console.log('Step 2: Execute the same read-only IN filter used by collection (GET only).');
+          const dedupResult = await supabase
+            .from('threat_incidents')
+            .select('source_url')
+            .in('source_url', urls);
+
+          if (dedupResult.error) {
+            console.error('URL_IN_QUERY_FAILED', JSON.stringify({
+              message: dedupResult.error.message,
+              code: dedupResult.error.code,
+              status: dedupResult.status,
+              requestedUrlCount: urls.length,
+            }));
+            process.exit(1);
+          }
+
+          console.log('READ_ONLY_DEDUP_TEST_PASSED', JSON.stringify({
+            requestedUrlCount: urls.length,
+            matchedRows: dedupResult.data?.length ?? 0,
+            requests: requestLog,
+          }));
+          NODE
