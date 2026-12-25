@@ -18,6 +18,7 @@
 import { getSupabaseClient } from './supabase-client.js';
 import { createLogger } from '../utils/logger.js';
 import { RATE_LIMITS } from '../utils/constants.js';
+import { withSupabaseRetry } from './retry.js';
 import type { AttackType, VictimType } from '../utils/constants.js';
 
 const logger = createLogger('db-operations');
@@ -204,10 +205,24 @@ export async function filterNewIncidents(
     const chunk = incidents.slice(i, i + chunkSize);
     const urls = chunk.map((incident) => incident.source_url);
 
-    const { data, error } = await supabase
-      .from('threat_incidents')
-      .select('source_url')
-      .in('source_url', urls);
+    const { data, error } = await withSupabaseRetry(
+      () => supabase
+        .from('threat_incidents')
+        .select('source_url')
+        .in('source_url', urls),
+      {
+        onRetry: (attempt, delayMs, reason) => {
+          logger.warn('Transient Supabase URL deduplication failure; retrying', {
+            attempt,
+            nextAttempt: attempt + 1,
+            delayMs,
+            batchStart: i,
+            batchSize: chunk.length,
+            error: reason,
+          });
+        },
+      },
+    );
 
     if (error) {
       logger.error('Error batch-checking URLs; stopping pipeline', {
@@ -258,12 +273,24 @@ export async function filterSemanticDuplicates(
   // Fetch incidents from the last 7 days for comparison
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-  const { data, error } = await supabase
-    .from('threat_incidents')
-    .select('title, published_at, country, source_url, description, raw_content')
-    .gte('published_at', sevenDaysAgo)
-    .order('published_at', { ascending: false })
-    .limit(500);
+  const { data, error } = await withSupabaseRetry(
+    () => supabase
+      .from('threat_incidents')
+      .select('title, published_at, country, source_url, description, raw_content')
+      .gte('published_at', sevenDaysAgo)
+      .order('published_at', { ascending: false })
+      .limit(500),
+    {
+      onRetry: (attempt, delayMs, reason) => {
+        logger.warn('Transient Supabase semantic deduplication failure; retrying', {
+          attempt,
+          nextAttempt: attempt + 1,
+          delayMs,
+          error: reason,
+        });
+      },
+    },
+  );
 
   if (error) {
   logger.error('Could not fetch recent incidents; stopping pipeline', {
