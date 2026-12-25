@@ -150,7 +150,7 @@ threat-intelligence-engine/
 | `id` | UUID | Primary key (auto-generated) |
 | `title` | TEXT | Headline or summary of the incident |
 | `source_url` | TEXT | Original article URL (unique constraint) |
-| `source_name` | TEXT | Source identifier (CryptoSlate, Reddit, etc.) |
+| `source_name` | TEXT | Name of the publisher or aggregator that supplied the incident |
 | `published_at` | TIMESTAMPTZ | When the incident was reported |
 | `country` | TEXT | Country where the attack occurred |
 | `city` | TEXT | City (nullable, if known) |
