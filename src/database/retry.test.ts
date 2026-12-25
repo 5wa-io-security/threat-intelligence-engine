@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isTransientSupabaseError, withSupabaseRetry } from './retry.js';
+import { isTransientSupabaseError, shouldSplitSupabaseBatch, withSupabaseRetry } from './retry.js';
 
 test('isTransientSupabaseError recognizes Cloudflare 520 and gateway errors', () => {
   assert.equal(isTransientSupabaseError({ message: 'Cloudflare Error 520' }), true);
@@ -56,4 +56,12 @@ test('withSupabaseRetry fails fast on non-transient errors', async () => {
 
   assert.equal(calls, 1);
   assert.equal(result.error?.message, 'Invalid API key');
+});
+
+test('shouldSplitSupabaseBatch only splits Cloudflare 520-524 gateway errors', () => {
+  assert.equal(shouldSplitSupabaseBatch({ message: 'Cloudflare Error 520' }), true);
+  assert.equal(shouldSplitSupabaseBatch({ message: 'upstream error' }, 522), true);
+  assert.equal(shouldSplitSupabaseBatch({ message: 'Too Many Requests' }, 429), false);
+  assert.equal(shouldSplitSupabaseBatch({ message: 'Invalid API key' }, 401), false);
+  assert.equal(shouldSplitSupabaseBatch(new Error('fetch failed')), false);
 });
