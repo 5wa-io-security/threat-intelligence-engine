@@ -197,15 +197,27 @@ export async function filterNewIncidents(
 
   const supabase = getSupabaseClient();
 
-  // Use small chunks to avoid oversized queries and response limits.
+  // Keep the existing batch size; diagnostics will help identify intermittent
+  // gateway failures without changing query semantics or write behavior.
   const chunkSize = 200;
   const existingUrls = new Set<string>();
+  const totalBatches = Math.ceil(incidents.length / chunkSize);
 
   for (let i = 0; i < incidents.length; i += chunkSize) {
     const chunk = incidents.slice(i, i + chunkSize);
     const urls = chunk.map((incident) => incident.source_url);
+    const batchIndex = Math.floor(i / chunkSize) + 1;
+    const batchStartedAt = Date.now();
 
-    const { data, error } = await withSupabaseRetry(
+    logger.info('Starting Supabase URL deduplication batch', {
+      batchIndex,
+      totalBatches,
+      batchStart: i,
+      batchSize: chunk.length,
+      uniqueUrls: new Set(urls).size,
+    });
+
+    const { data, error, status } = await withSupabaseRetry(
       () => supabase
         .from('threat_incidents')
         .select('source_url')
@@ -215,9 +227,13 @@ export async function filterNewIncidents(
           logger.warn('Transient Supabase URL deduplication failure; retrying', {
             attempt,
             nextAttempt: attempt + 1,
+            maxAttempts: 3,
             delayMs,
+            batchIndex,
+            totalBatches,
             batchStart: i,
             batchSize: chunk.length,
+            elapsedMs: Date.now() - batchStartedAt,
             error: reason,
           });
         },
@@ -227,14 +243,31 @@ export async function filterNewIncidents(
     if (error) {
       logger.error('Error batch-checking URLs; stopping pipeline', {
         error: error.message,
+        code: error.code,
+        details: error.details,
+        hint: error.hint,
+        httpStatus: status,
+        batchIndex,
+        totalBatches,
         batchStart: i,
         batchSize: chunk.length,
+        elapsedMs: Date.now() - batchStartedAt,
       });
 
       throw new Error(
-        `Supabase URL deduplication failed: ${error.message}`
+        `Supabase URL deduplication failed (HTTP ${status ?? 'unknown'}): ${error.message}`
       );
     }
+
+    logger.info('Supabase URL deduplication batch completed', {
+      batchIndex,
+      totalBatches,
+      batchStart: i,
+      batchSize: chunk.length,
+      matchedUrls: data?.length ?? 0,
+      elapsedMs: Date.now() - batchStartedAt,
+      httpStatus: status,
+    });
 
     for (const row of data ?? []) {
       existingUrls.add(row.source_url);
