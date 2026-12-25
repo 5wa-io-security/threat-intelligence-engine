@@ -1,0 +1,72 @@
+name: Backup Supabase Database
+
+on:
+  # Run daily at 01:30 UTC (09:30 Taiwan time), after the daily collection.
+  schedule:
+    - cron: '30 1 * * *'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Dump and archive Supabase database
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Validate database connection secret
+        shell: bash
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [[ -z "$SUPABASE_DB_URL" ]]; then
+            echo "::error::Missing repository secret SUPABASE_DB_URL. Configure it in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Create PostgreSQL custom-format dump
+        shell: bash
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_FILE: ${{ runner.temp }}/supabase-${{ github.run_id }}-${{ github.run_attempt }}.dump
+        run: |
+          docker pull postgres:latest
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e DATABASE_URL="$SUPABASE_DB_URL" \
+            -e PGSSLMODE=require \
+            -e BACKUP_FILE="/backup/$(basename "$BACKUP_FILE")" \
+            -v "${{ runner.temp }}:/backup" \
+            postgres:latest \
+            sh -ceu 'pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl --file="$BACKUP_FILE"'
+
+          test -s "$BACKUP_FILE"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "${{ runner.temp }}:/backup:ro" \
+            -e BACKUP_FILE="/backup/$(basename "$BACKUP_FILE")" \
+            postgres:latest \
+            sh -ceu 'pg_restore --list "$BACKUP_FILE" >/dev/null'
+
+          printf 'Created at (UTC): %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "${{ runner.temp }}/backup-manifest.txt"
+          printf 'Repository: %s\n' "${{ github.repository }}" >> "${{ runner.temp }}/backup-manifest.txt"
+          printf 'Workflow run: %s\n' "${{ github.run_id }}" >> "${{ runner.temp }}/backup-manifest.txt"
+          printf 'Backup file: %s\n' "$(basename "$BACKUP_FILE")" >> "${{ runner.temp }}/backup-manifest.txt"
+          printf 'Backup size: %s bytes\n' "$(stat -c '%s' "$BACKUP_FILE")" >> "${{ runner.temp }}/backup-manifest.txt"
+
+      - name: Upload backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-database-backup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/supabase-${{ github.run_id }}-${{ github.run_attempt }}.dump
+            ${{ runner.temp }}/backup-manifest.txt
+          if-no-files-found: error
+          retention-days: 30
