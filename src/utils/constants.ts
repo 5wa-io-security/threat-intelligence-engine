@@ -29,8 +29,6 @@ export const GOOGLE_NEWS_QUERIES = [
   'crypto wrench attack',
 ] as const;
 
-export const REDDIT_SUBREDDITS = ['CryptoCurrency', 'Bitcoin', 'CryptoTechnology'] as const;
-
 export const LOPP_LIST_URL =
   'https://raw.githubusercontent.com/jlopp/physical-bitcoin-attacks/master/README.md';
 
@@ -232,20 +230,6 @@ export const PHYSICAL_ATTACK_KEYWORDS: readonly string[] = [
   'crypto ransom',
 ];
 
-// Reddit-specific search queries (shorter for API compatibility)
-export const REDDIT_SEARCH_QUERIES = [
-  'physical attack crypto',
-  'robbery bitcoin',
-  'kidnapping crypto',
-  'wrench attack',
-  'extortion crypto',
-  'home invasion crypto',
-  'ransom bitcoin',
-  'crypto trader robbed',
-  'bitcoin holder kidnapped',
-  'crypto assault',
-] as const;
-
 // ─── Attack Type Classification ──────────────────────────────────────────────
 
 export type AttackType =
@@ -342,7 +326,6 @@ export const MULTIPLIERS: Record<string, number> = {
 // ─── Rate Limiting ───────────────────────────────────────────────────────────
 
 export const RATE_LIMITS = {
-  REDDIT_DELAY_MS: 2000,       // 2 seconds between Reddit requests
   RSS_DELAY_MS: 1500,          // 1.5 seconds between RSS fetches
   GOOGLE_NEWS_DELAY_MS: 2000,  // 2 seconds between Google News queries
   BATCH_INSERT_SIZE: 50,       // Max records per batch insert
@@ -362,6 +345,5 @@ export const SOURCE_NAMES = {
   BITCOIN_MAGAZINE: 'Bitcoin Magazine',
   CRYPTONEWS: 'CryptoNews',
   GOOGLE_NEWS: 'Google News',
-  REDDIT: 'Reddit',
   LOPP_LIST: 'Lopp Physical Attacks List',
 } as const;
